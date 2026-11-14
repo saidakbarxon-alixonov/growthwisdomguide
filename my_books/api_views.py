@@ -21,9 +21,13 @@ from .permissions import IsOwnerOrStaffOrReadOnly
 from .serializers import BookSerializer, CategorySerializer
 from .views import with_categories   # reuse the helper from your website views
 
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
+
 
 # --- 1. A function-based API view (DRF tutorial, part 2) -----------------
 
+@extend_schema(summary='API root', responses=OpenApiTypes.OBJECT)
 @api_view(['GET'])
 def api_root(request, format=None):
     """The front door of the API: links to everything else."""
@@ -33,6 +37,21 @@ def api_root(request, format=None):
         'token': reverse('api:token', request=request, format=format),
     })
 
+
+@extend_schema_view(
+    get=extend_schema(
+        summary='List books',
+        description='Published books, newest first, 9 per page.',
+        parameters=[
+            OpenApiParameter('q', str, description='Search in title, author and description'),
+            OpenApiParameter('category', int, description='Only books in this category id'),
+        ],
+    ),
+    post=extend_schema(
+        summary='Create a book',
+        description='Needs a token. The logged-in user becomes added_by.',
+    ),
+)
 
 # --- 2. Class-based API views (DRF tutorial, part 3) ----------------------
 # ListCreateAPIView already knows how to do
@@ -64,6 +83,12 @@ class BookListCreate(generics.ListCreateAPIView):
         # The client never sends "added_by", the server knows who is logged in.
         serializer.save(added_by=self.request.user)
 
+@extend_schema_view(
+    get=extend_schema(summary='Get one book'),
+    put=extend_schema(summary='Replace a book', description='Owner or staff only. Send every required field.'),
+    patch=extend_schema(summary='Change a book', description='Owner or staff only. Send only the fields to change.'),
+    delete=extend_schema(summary='Delete a book', description='Owner or staff only.'),
+)
 
 # RetrieveUpdateDestroyAPIView does
 #     GET /api/books/<slug>/      -> one book
@@ -77,7 +102,7 @@ class BookDetail(generics.RetrieveUpdateDestroyAPIView):
     def get_queryset(self):
         return with_categories(Book.published.select_related('added_by') )
 
-
+@extend_schema_view(get=extend_schema(summary='List categories'),)
 class CategoryList(generics.ListAPIView):
     queryset = Categories.objects.order_by('name')
     serializer_class = CategorySerializer
