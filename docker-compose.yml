@@ -1,2 +1,37 @@
+# docker-compose runs several containers together: your app + a Postgres database.
+#   docker compose up --build      start everything
+#   docker compose down            stop (your data stays in the volume)
+#   docker compose down -v         stop AND delete the database data
+
 services:
-  
+  db:
+    image: postgres:17
+    environment:
+      # Same names as in your .env, so there is one place to change them.
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  web:
+    build: .
+    env_file: .env
+    environment:
+      # Inside Docker the database is reached by the service name "db",
+      # not "localhost" (that value in .env is for running without Docker).
+      DB_HOST: db
+      DB_PORT: "5432"
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
