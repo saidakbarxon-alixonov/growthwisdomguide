@@ -28,7 +28,7 @@ urlpatterns = [
 
     path('api/', include('my_books.api_urls')),    # API under /api/
     path('api/auth/', include('accounts.urls')),
-    path('api/auth/', include('rest_framework.urls')),
+    path('api-auth/', include('rest_framework.urls')),   # browsable-API login (not JWT)
 
     path('', include('my_books.urls')),                  # your website
 ]

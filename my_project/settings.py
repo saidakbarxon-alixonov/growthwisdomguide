@@ -14,6 +14,7 @@ from pathlib import Path
 import os
 from dotenv import load_dotenv
 from datetime import timedelta
+import dj_database_url
 
 load_dotenv()   # reads the .env file next to manage.py
 
@@ -28,9 +29,27 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = os.environ['SECRET_KEY']
 
 # SECURITY WARNING: don't run with debug turned on in production!
+# Anything except the text "True" means False, so a server that forgets to set
+# DEBUG is safe by default.
 DEBUG = os.environ.get('DEBUG', 'False') == 'True'
 
-ALLOWED_HOSTS = []
+
+def env_list(name):
+    """ALLOWED_HOSTS="a.com, b.com"  ->  ['a.com', 'b.com']"""
+    return [item.strip() for item in os.environ.get(name, '').split(',') if item.strip()]
+
+
+# Which website names this server answers to. Render tells us its own name in
+# RENDER_EXTERNAL_HOSTNAME; for any other server set ALLOWED_HOSTS yourself.
+ALLOWED_HOSTS = env_list('ALLOWED_HOSTS')
+RENDER_HOST = os.environ.get('RENDER_EXTERNAL_HOSTNAME')
+if RENDER_HOST:
+    ALLOWED_HOSTS.append(RENDER_HOST)
+
+# Needed for POST forms (admin login, website login) when the site runs on https.
+CSRF_TRUSTED_ORIGINS = env_list('CSRF_TRUSTED_ORIGINS')
+if RENDER_HOST:
+    CSRF_TRUSTED_ORIGINS.append(f'https://{RENDER_HOST}')
 
 
 # Application definition
@@ -42,7 +61,6 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-    'debug_toolbar',
 
     'rest_framework',
     'rest_framework_simplejwt',
@@ -61,9 +79,16 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
-    'debug_toolbar.middleware.DebugToolbarMiddleware'
-
 ]
+
+# WhiteNoise serves the CSS/JS/fonts from gunicorn. It must sit right after
+# SecurityMiddleware.
+MIDDLEWARE.insert(1, 'whitenoise.middleware.WhiteNoiseMiddleware')
+
+# The debug toolbar is a development tool: never load it on a real server.
+if DEBUG:
+    INSTALLED_APPS.append('debug_toolbar')
+    MIDDLEWARE.append('debug_toolbar.middleware.DebugToolbarMiddleware')
 
 ROOT_URLCONF = 'my_project.urls'
 
@@ -89,16 +114,23 @@ WSGI_APPLICATION = 'my_project.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.postgresql',
-        'NAME': os.environ['DB_NAME'],
-        'USER': os.environ['DB_USER'],
-        'PASSWORD': os.environ['DB_PASSWORD'],
-        'HOST': os.environ.get('DB_HOST', 'localhost'),
-        'PORT': os.environ.get('DB_PORT', '5432'),
+# On Render (and most hosts) the database comes as ONE address in DATABASE_URL.
+# On your computer and in docker-compose you use the separate DB_* variables.
+if os.environ.get('DATABASE_URL'):
+    DATABASES = {
+        'default': dj_database_url.config(conn_max_age=600),
     }
-}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': os.environ['DB_NAME'],
+            'USER': os.environ['DB_USER'],
+            'PASSWORD': os.environ['DB_PASSWORD'],
+            'HOST': os.environ.get('DB_HOST', 'localhost'),
+            'PORT': os.environ.get('DB_PORT', '5432'),
+        }
+    }
 
 # Password validation
 # https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
@@ -137,6 +169,22 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATICFILES_DIRS = [BASE_DIR / "static"]
 
+# `collectstatic` copies every static file (yours + admin + Swagger) here, and
+# WhiteNoise serves them from this folder.
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage'},
+}
+
+# Behind Render's https proxy: trust its "this request was https" header, and
+# only send the login cookies over https.
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+
 
 
 # Email
@@ -174,24 +222,30 @@ else:
     }
     DEFAULT_FROM_EMAIL = 'GrowthWisdomGuide <noreply@growthwisdomguide.local>'
 
-# settings.py
+# Errors always go to the console (Docker and Render show it in their logs).
+# The debug.log file is only for your own computer.
+LOG_HANDLERS = ['console']
+LOGGING_HANDLERS = {
+    'console': {
+        'level': 'DEBUG',
+        'class': 'logging.StreamHandler',
+    },
+}
+if DEBUG:
+    LOGGING_HANDLERS['file'] = {
+        'level': 'ERROR',
+        'class': 'logging.FileHandler',
+        'filename': BASE_DIR / 'debug.log',
+    }
+    LOG_HANDLERS.append('file')
+
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
-    'handlers': {
-        'file': {
-            'level': 'ERROR',
-            'class': 'logging.FileHandler',
-            'filename': BASE_DIR / 'debug.log',
-        },
-        'console': {
-            'level': 'DEBUG',
-            'class': 'logging.StreamHandler',
-        },
-    },
+    'handlers': LOGGING_HANDLERS,
     'loggers': {
         'django': {
-            'handlers': ['file', 'console'],
+            'handlers': LOG_HANDLERS,
             'level': 'ERROR',
             'propagate': True,
         },
