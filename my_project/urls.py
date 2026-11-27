@@ -21,13 +21,14 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 urlpatterns = [
 
     path('api/schema/', SpectacularAPIView.as_view(), name='schema'),   # Swagger UI
-    path('api/docs/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ul'),
+    path('api/docs/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
 
     path('admin/', admin.site.urls),
     path('accounts/', include('django.contrib.auth.urls')),
 
-    path('api/', include('my_books.api_urls')),          # API under /api/
-    path('api-auth/', include('rest_framework.urls')),
+    path('api/', include('my_books.api_urls')),    # API under /api/
+    path('api/auth/', include('accounts.urls')),
+    path('api/auth/', include('rest_framework.urls')),
 
     path('', include('my_books.urls')),                  # your website
 ]

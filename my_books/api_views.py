@@ -34,7 +34,8 @@ def api_root(request, format=None):
     return Response({
         'books': reverse('api:book-list', request=request, format=format),
         'categories': reverse('api:category-list', request=request, format=format),
-        'token': reverse('api:token', request=request, format=format),
+        'register': reverse('accounts:register', request=request, format=format),
+        'login': reverse('accounts:login', request=request, format=format),
     })
 
 

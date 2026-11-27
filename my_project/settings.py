@@ -13,6 +13,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 from pathlib import Path
 import os
 from dotenv import load_dotenv
+from datetime import timedelta
 
 load_dotenv()   # reads the .env file next to manage.py
 
@@ -44,11 +45,12 @@ INSTALLED_APPS = [
     'debug_toolbar',
 
     'rest_framework',
-    'rest_framework.authtoken',
+    'rest_framework_simplejwt',
     'drf_spectacular',
     'drf_spectacular_sidecar',
 
     'my_books',
+    'accounts',
 ]
 
 MIDDLEWARE = [
@@ -205,7 +207,7 @@ LOGIN_URL = 'my_books:login'
 REST_FRAMEWORK = {
 
     'DEFAULT_AUTHENTICATION_CLASSES': [
-        'rest_framework.authentication.TokenAuthentication',    # Postman / apps
+        'rest_framework_simplejwt.authentication.JWTAuthentication',    # Postman / apps
         'rest_framework.authentication.SessionAuthentication',  # browser login
     ],
 
@@ -227,4 +229,10 @@ SPECTACULAR_SETTINGS = {
 
     'SWAGGER_UI_DIST': 'SIDECAR',
     'SWAGGER_UI_FAVICON_HREF': 'SIDECAR',
+}
+
+SIMPLE_JWT = {
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=30),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=1),
+    'AUTH_HEADER_TYPES': ('Bearer',),
 }
