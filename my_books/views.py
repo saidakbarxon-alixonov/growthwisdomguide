@@ -78,7 +78,7 @@ def home_page(request):
     """Overview: a short shelf (one row) for every category that has books."""
     categories = (
         Categories.objects
-        .annotate(book_count=Count('books', filter=Q(books__status='published')))
+        .annotate(book_count=Count('books', filter=Q(books__status='published', books__library='official')))
         .filter(book_count__gt=0)
         .order_by('name')
     )
@@ -156,8 +156,14 @@ def edit_book_view(request, slug):
 
 
 def book_detail_view(request, slug):
+    # Official books are public. Personal books only for their owner (or staff).
+    visible = Q(library='official')
+    if request.user.is_authenticated:
+        visible |= Q(added_by=request.user)
+        if request.user.is_staff:
+            visible = Q()
     book = get_object_or_404(
-        with_categories(Book.objects.select_related('added_by')),
+        with_categories(Book.objects.select_related('added_by').filter(visible)),
         slug=slug
     )
 

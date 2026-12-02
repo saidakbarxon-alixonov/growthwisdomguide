@@ -11,6 +11,6 @@ def categories(request):
     """
     return {
         'categories': Categories.objects.annotate(
-            book_count=Count('books', filter=Q(books__status='published'))
+            book_count=Count('books', filter=Q(books__status='published', books__library='official'))
         ).order_by('name')
     }
