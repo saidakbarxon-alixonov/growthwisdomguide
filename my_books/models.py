@@ -6,10 +6,15 @@ from django.contrib.auth.models import User
 # Create your models here.
 
 class PublishedManager(models.Manager):
+    """`Book.published` is the PUBLIC library: published AND official.
+
+    Personal books (a user's own shelf) are never part of it, so every page
+    that uses Book.published stays free of private books automatically.
+    """
 
     def get_queryset(self):
 
-        return super().get_queryset().filter(status='published')
+        return super().get_queryset().filter(status='published', library='official')
 
 
 class Categories(models.Model):
@@ -33,6 +38,12 @@ class Status(models.TextChoices):
     PUBLISHED = 'published', 'Published'
 
 
+class Library(models.TextChoices):
+
+    OFFICIAL = 'official', 'Official library'   # added by the site owner / staff
+    PERSONAL = 'personal', 'Personal library'   # a user's own books at home
+
+
 class Book(models.Model):
 
     slug = models.SlugField(
@@ -50,6 +61,23 @@ class Book(models.Model):
         User, on_delete=models.SET_NULL, null=True, blank=True, related_name="added_books")
     status = models.CharField(
         max_length=10, choices=Status.choices, default=Status.PUBLISHED, db_index=True)
+
+    # Which library the book belongs to. The default keeps every book that
+    # already exists in the official library, so nothing changes for them.
+    library = models.CharField(
+        max_length=10, choices=Library.choices, default=Library.OFFICIAL, db_index=True)
+
+    # Official library only: links to the book as a PDF / audiobook on a site
+    # that is allowed to share it. We store LINKS, never the files themselves.
+    pdf_url = models.URLField(blank=True)
+    audio_url = models.URLField(blank=True)
+
+    # Personal library only: put a book you own on the marketplace.
+    for_sale = models.BooleanField(default=False, db_index=True)
+    price = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True,
+        help_text="Price in your local currency. Needed when the book is for sale.")
+    is_sold = models.BooleanField(default=False)
     created = models.DateTimeField(
         auto_now_add=True)
     updated = models.DateTimeField(
@@ -61,6 +89,35 @@ class Book(models.Model):
 
     class Meta:
         verbose_name_plural = "Books"
+        # The database itself refuses impossible combinations, even if some
+        # future code forgets to check them.
+        constraints = [
+            models.CheckConstraint(
+                # "price__isnull=False" is on purpose: in SQL, NULL > 0 is not
+                # false but "unknown", and a CHECK lets "unknown" through.
+                condition=models.Q(for_sale=False) | (
+                    models.Q(price__isnull=False) & models.Q(price__gt=0)),
+                name='book_for_sale_needs_a_price',
+                violation_error_message='A book for sale needs a price greater than 0.'),
+            models.CheckConstraint(
+                condition=models.Q(price__isnull=True) | models.Q(price__gte=0),
+                name='book_price_not_negative',
+                violation_error_message='The price cannot be negative.'),
+            models.CheckConstraint(
+                condition=models.Q(library='personal') | (
+                    models.Q(for_sale=False) & models.Q(is_sold=False)),
+                name='book_only_personal_can_be_sold',
+                violation_error_message='Only books in a personal library can be sold.'),
+            models.CheckConstraint(
+                condition=models.Q(library='official') | (
+                    models.Q(pdf_url='') & models.Q(audio_url='')),
+                name='book_only_official_has_files',
+                violation_error_message='Only official library books can have PDF/audio links.'),
+            models.CheckConstraint(
+                condition=models.Q(is_sold=False) | models.Q(for_sale=False),
+                name='book_sold_is_not_for_sale',
+                violation_error_message='A sold book cannot be for sale.'),
+        ]
 
 
     def save(self, *args, **kwargs):

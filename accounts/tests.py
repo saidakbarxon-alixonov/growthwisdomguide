@@ -12,6 +12,7 @@ class JWTAuthTests(TestCase):
         self.login_url = reverse('accounts:login')
         self.refresh_url = reverse('accounts:refresh')
         self.books_url = reverse('api:book-list')
+        self.my_books_url = reverse('api:mybook-list')
         self.user = User.objects.create_user('sam', 'sam@example.com', 'Str0ng-pass-123')
 
     def login(self, username='sam', password='Str0ng-pass-123'):
@@ -59,16 +60,17 @@ class JWTAuthTests(TestCase):
 
     # --- using the token ------------------------------------------------
     def test_create_book_needs_a_token(self):
+        # A regular user adds books to their own library (the official one is staff-only).
         payload = {'title': 'Deep Work', 'author': 'Cal Newport'}
         self.assertEqual(
-            self.client.post(self.books_url, payload, content_type='application/json').status_code, 401)
+            self.client.post(self.my_books_url, payload, content_type='application/json').status_code, 401)
 
-        bad = self.client.post(self.books_url, payload, content_type='application/json',
+        bad = self.client.post(self.my_books_url, payload, content_type='application/json',
                                HTTP_AUTHORIZATION='Bearer not-a-real-token')
         self.assertEqual(bad.status_code, 401)
 
         access = self.login().json()['access']
-        ok = self.client.post(self.books_url, payload, content_type='application/json',
+        ok = self.client.post(self.my_books_url, payload, content_type='application/json',
                               HTTP_AUTHORIZATION=f'Bearer {access}')
         self.assertEqual(ok.status_code, 201)
         self.assertEqual(Book.objects.get(title='Deep Work').added_by, self.user)

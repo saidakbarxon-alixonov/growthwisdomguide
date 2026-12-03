@@ -15,6 +15,7 @@ import os
 from dotenv import load_dotenv
 from datetime import timedelta
 import dj_database_url
+import sys
 
 load_dotenv()   # reads the .env file next to manage.py
 
@@ -173,9 +174,20 @@ STATICFILES_DIRS = [BASE_DIR / "static"]
 # WhiteNoise serves them from this folder.
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
+# Are we running `python manage.py test`?
+TESTING = 'test' in sys.argv
+
+# On a real server (DEBUG off) file names get a hash so browsers never show an
+# old cached copy. That needs the list made by `collectstatic`, which does not
+# exist on your computer, so when you develop or run the tests we use plain storage.
+if DEBUG or TESTING:
+    STATICFILES_BACKEND = 'django.contrib.staticfiles.storage.StaticFilesStorage'
+else:
+    STATICFILES_BACKEND = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+
 STORAGES = {
     'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
-    'staticfiles': {'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage'},
+    'staticfiles': {'BACKEND': STATICFILES_BACKEND},
 }
 
 # Behind Render's https proxy: trust its "this request was https" header, and
