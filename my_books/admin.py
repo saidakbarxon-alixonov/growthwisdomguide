@@ -10,7 +10,7 @@ class CategoryAdmin(admin.ModelAdmin):
 @admin.register(Book)
 class BookAdmin(admin.ModelAdmin):
     # Columns shown on the main list page
-    list_display = ('title', 'author', 'get_categories', 'status', 'created')
+    list_display = ('title', 'author', 'get_categories', 'language', 'kind', 'library', 'status', 'created')
 
     def get_categories(self, obj):
         return ', '.join([category.name for category in obj.categories.all()])
@@ -20,7 +20,7 @@ class BookAdmin(admin.ModelAdmin):
     list_display_links = ('title',)
 
     # Right sidebar filters
-    list_filter = ('status', 'categories', 'author',)
+    list_filter = ('library', 'language', 'kind', 'status', 'for_sale', 'categories', 'author',)
 
     # Search bar at top of list page
     search_fields = ('title', 'author', 'description')
@@ -46,27 +46,17 @@ class BookAdmin(admin.ModelAdmin):
 
     fieldsets = (
         ('Book Information', {
-            'fields': (
-                'title',
-                'author',
-                'slug',
-                'categories',
+            'fields': ('title', 'author', 'slug', 'categories',
             )
         }),
         ('Content', {
-            'fields': ('description',)
+            'fields': ('description', 'language', 'kind')
         }),
-        ('Publishing', {
-            'fields': (
-                'status',
-                'added_by',
-            )
+        ('Official library: links', {
+            'fields': ('library', 'pdf_url', 'audio_url')
         }),
-        ('Dates', {
-            'fields': (
-                'created',
-                'updated',
-            )
+        ('Marketplace (personal books only)', {
+            'fields': ('for_sale', 'price', 'is_sold')
         }),
     )
 

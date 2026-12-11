@@ -53,6 +53,7 @@ class BookSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'slug', 'title', 'author', 'description',
             'categories', 'category_names',
+            'language', 'kind',
             'pdf_url', 'audio_url',
             'added_by', 'status', 'created', 'updated',
         ]
@@ -97,6 +98,7 @@ class PersonalBookSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'slug', 'title', 'author', 'description',
             'categories', 'category_names',
+            'language', 'kind',
             'for_sale', 'price', 'is_sold',
             'created', 'updated',
         ]
@@ -149,7 +151,7 @@ class MarketBookSerializer(serializers.ModelSerializer):
         model = Book
         fields = [
             'id', 'slug', 'title', 'author', 'description',
-            'category_names', 'price', 'seller', 'created',
+             'category_names', 'language', 'kind', 'price', 'seller', 'created',
         ]
         read_only_fields = fields
 

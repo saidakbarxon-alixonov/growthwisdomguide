@@ -37,6 +37,14 @@ class Status(models.TextChoices):
     DRAFT = 'draft', 'Draft'
     PUBLISHED = 'published', 'Published'
 
+class Language(models.TextChoices):
+    ENGLISH = 'en', 'English'
+    UZBEK = 'uz', 'Uzbek'
+
+
+class Kind(models.TextChoices):
+    SELF_GROWTH = 'self_growth', 'Self-growth'
+    NOVEL = 'novel', 'Novel'
 
 class Library(models.TextChoices):
 
@@ -66,6 +74,14 @@ class Book(models.Model):
     # already exists in the official library, so nothing changes for them.
     library = models.CharField(
         max_length=10, choices=Library.choices, default=Library.OFFICIAL, db_index=True)
+
+    # What the book is written in, and what sort of book it is. These make the
+    # "Uzbek novels" and "English novels" shelves possible. Existing books
+    # become English self-growth books, which is what they are.
+    language = models.CharField(
+        max_length=2, choices=Language.choices, default=Language.ENGLISH, db_index=True)
+    kind = models.CharField(
+        max_length=12, choices=Kind.choices, default=Kind.SELF_GROWTH, db_index=True)
 
     # Official library only: links to the book as a PDF / audiobook on a site
     # that is allowed to share it. We store LINKS, never the files themselves.
