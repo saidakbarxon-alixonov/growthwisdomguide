@@ -281,3 +281,49 @@ class ConstraintTests(TestCase):
 
     def test_sold_and_for_sale(self):
         self.bad(library=Library.PERSONAL, for_sale=True, is_sold=True, price=5)
+
+class LanguageKindTests(MarketTestBase):
+    """Phase 1: every book has a language and a kind (self-growth or novel)."""
+
+    def test_books_default_to_english_self_growth(self):
+        book = Book.objects.create(title='Old Book', author='X')
+        self.assertEqual(book.language, 'en')
+        self.assertEqual(book.kind, 'self_growth')
+
+    def test_staff_creates_uzbek_novel_in_official_library(self):
+        r = self.client_o.post(reverse('api:book-list'), {
+            'title': "O'tgan kunlar", 'author': 'Abdulla Qodiriy',
+            'language': 'uz', 'kind': 'novel'}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.json()['language'], 'uz')
+        self.assertEqual(r.json()['kind'], 'novel')
+
+    def test_invalid_language_is_rejected(self):
+        r = self.client_o.post(reverse('api:book-list'), {
+            'title': 'Some Book', 'author': 'X', 'language': 'fr'}, format='json')
+        self.assertEqual(r.status_code, 400)
+
+    def test_official_list_filters(self):
+        Book.objects.create(title='Uzbek Novel', author='A', language='uz', kind='novel')
+        Book.objects.create(title='English Novel', author='B', language='en', kind='novel')
+        Book.objects.create(title='Growth Book', author='C')
+        url = reverse('api:book-list')
+
+        def titles(**params):
+            return sorted(b['title'] for b in self.anon.get(url, params).json()['results'])
+
+        self.assertEqual(titles(language='uz'), ['Uzbek Novel'])
+        self.assertEqual(titles(kind='novel'), ['English Novel', 'Uzbek Novel'])
+        self.assertEqual(titles(language='en', kind='novel'), ['English Novel'])
+        self.assertEqual(len(titles(language='zz')), 3)   # a wrong value is ignored
+
+    def test_personal_book_can_have_language_and_kind(self):
+        r = self.add_mine(title='Mening romanim', language='uz', kind='novel',
+                          for_sale=True, price='5')
+        self.assertEqual(r.status_code, 201, r.content)
+        market = self.anon.get(reverse('api:market-list'), {'language': 'uz'}).json()['results']
+        self.assertEqual([b['title'] for b in market], ['Mening romanim'])
+        self.assertEqual(market[0]['kind'], 'novel')
+        self.assertEqual(self.anon.get(reverse('api:market-list'), {'language': 'en'}).json()['results'], [])
+        mine = self.client_a.get(reverse('api:mybook-list'), {'kind': 'novel'}).json()['results']
+        self.assertEqual(len(mine), 1)

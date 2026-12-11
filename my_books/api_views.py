@@ -18,13 +18,12 @@ from rest_framework import generics, status
 from rest_framework.decorators import api_view
 from rest_framework.generics import get_object_or_404
 from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
-from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.reverse import reverse
 
-from .models import Book, Categories, Library
+from .models import Book, Categories, Library, Kind, Language, Library
 from .permissions import IsOwnerOrStaffOrReadOnly, IsStaffOrReadOnly
 from .serializers import (
     BookSerializer, CategorySerializer, ContactSellerSerializer,
@@ -35,6 +34,13 @@ from .views import with_categories   # reuse the helper from your website views
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 
+def filter_language_kind(books, params):
+    """?language=uz and ?kind=novel (ignored when the value is not valid)."""
+    if params.get('language') in Language.values:
+        books = books.filter(language=params['language'])
+    if params.get('kind') in Kind.values:
+        books = books.filter(kind=params['kind'])
+    return books
 
 # --- 1. A function-based API view (DRF tutorial, part 2) -----------------
 
@@ -93,7 +99,7 @@ class BookListCreate(generics.ListCreateAPIView):
         category = self.request.query_params.get('category', '')
         if category.isdigit():
             books = books.filter(categories__id=int(category))
-        return books
+        return filter_language_kind(books, self.request.query_params)
 
     def perform_create(self, serializer):
         # The client never sends "added_by", the server knows who is logged in.
@@ -173,7 +179,7 @@ class MyBookListCreate(generics.ListCreateAPIView):
                 books = books.filter(**{flag: True})
             elif value in ('false', '0'):
                 books = books.filter(**{flag: False})
-        return books
+        return filter_language_kind(books, params)
 
     def perform_create(self, serializer):
         serializer.save(added_by=self.request.user, library=Library.PERSONAL,
@@ -221,6 +227,8 @@ def market_books():
             OpenApiParameter('q', str, description='Search in title, author and description'),
             OpenApiParameter('category', int, description='Only books in this category id'),
             OpenApiParameter('max_price', float, description='Only books up to this price'),
+            OpenApiParameter('language', str, enum=['uz', 'en'], description='Only books in this language'),
+            OpenApiParameter('kind', str, enum=['self_growth', 'novel'], description='Only this kind of book'),
         ],
     ),
 )
@@ -243,7 +251,7 @@ class MarketList(generics.ListAPIView):
             books = books.filter(price__lte=Decimal(params['max_price']))
         except (KeyError, InvalidOperation):
             pass
-        return books
+        return filter_language_kind(books, params)
 
 
 @extend_schema_view(get=extend_schema(summary='One book for sale', tags=['Marketplace']))
