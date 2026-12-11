@@ -23,7 +23,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.reverse import reverse
 
-from .models import Book, Categories, Library, Kind, Language, Library
+from .models import Book, Categories, Kind, Language, Library
 from .permissions import IsOwnerOrStaffOrReadOnly, IsStaffOrReadOnly
 from .serializers import (
     BookSerializer, CategorySerializer, ContactSellerSerializer,
@@ -66,6 +66,8 @@ def api_root(request, format=None):
         parameters=[
             OpenApiParameter('q', str, description='Search in title, author and description'),
             OpenApiParameter('category', int, description='Only books in this category id'),
+            OpenApiParameter('language', str, enum=['uz', 'en'], description='Only books in this language'),
+            OpenApiParameter('kind', str, enum=['self_growth', 'novel'], description='Only this kind of book'),
         ],
     ),
     post=extend_schema(
@@ -151,6 +153,8 @@ def personal_books(user):
             OpenApiParameter('q', str, description='Search in title, author and description'),
             OpenApiParameter('for_sale', bool, description='Only books you put on sale'),
             OpenApiParameter('is_sold', bool, description='Only books you marked as sold'),
+            OpenApiParameter('language', str, enum=['uz', 'en'], description='Only books in this language'),
+            OpenApiParameter('kind', str, enum=['self_growth', 'novel'], description='Only this kind of book'),
         ],
     ),
     post=extend_schema(
@@ -227,8 +231,6 @@ def market_books():
             OpenApiParameter('q', str, description='Search in title, author and description'),
             OpenApiParameter('category', int, description='Only books in this category id'),
             OpenApiParameter('max_price', float, description='Only books up to this price'),
-            OpenApiParameter('language', str, enum=['uz', 'en'], description='Only books in this language'),
-            OpenApiParameter('kind', str, enum=['self_growth', 'novel'], description='Only this kind of book'),
         ],
     ),
 )

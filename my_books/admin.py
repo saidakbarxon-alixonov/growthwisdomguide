@@ -46,7 +46,11 @@ class BookAdmin(admin.ModelAdmin):
 
     fieldsets = (
         ('Book Information', {
-            'fields': ('title', 'author', 'slug', 'categories',
+            'fields': (
+                'title',
+                'author',
+                'slug',
+                'categories',
             )
         }),
         ('Content', {
@@ -58,8 +62,19 @@ class BookAdmin(admin.ModelAdmin):
         ('Marketplace (personal books only)', {
             'fields': ('for_sale', 'price', 'is_sold')
         }),
+        ('Publishing', {
+            'fields': (
+                'status',
+                'added_by',
+            )
+        }),
+        ('Dates', {
+            'fields': (
+                'created',
+                'updated',
+            )
+        }),
     )
-
     filter_horizontal = ('categories',)
 
 
