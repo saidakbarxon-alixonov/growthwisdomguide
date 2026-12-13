@@ -12,10 +12,11 @@ from django.db.models import Count, Prefetch, Q
 from django.shortcuts import render, redirect, get_object_or_404
 from django.views.generic import ListView
 
-from my_books.models import Book, Categories
 from .forms import (
     BookForm, CommentForm, CustomLoginForm, CustomRegistrationForm, EmailPostForm,
 )
+from my_books.models import Book, Categories, Kind, Language
+from .services import books_for_sale, filter_market
 
 BOOKS_PER_SHELF = 3        # books shown per category on the home page (one row)
 BOOKS_PER_PAGE = 9         # three rows of three
@@ -54,6 +55,33 @@ class BookListView(ListView):
         context['q'] = self.request.GET.get('q', '').strip()
         return context
 
+class MarketListView(ListView):
+    """/market/ : books that other readers have put on sale (public page)."""
+    template_name = 'books/market_list.html'
+    context_object_name = 'books'
+    paginate_by = BOOKS_PER_PAGE
+
+    def get_queryset(self):
+        books = with_categories(books_for_sale()).order_by('-created')
+        return filter_market(books, self.request.GET)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        params = self.request.GET
+        context['search'] = params.get('q', '').strip()
+        context['chosen_language'] = params.get('language', '')
+        context['chosen_kind'] = params.get('kind', '')
+        context['chosen_category'] = params.get('category', '')
+        context['chosen_max_price'] = params.get('max_price', '')
+        context['language_choices'] = Language.choices
+        context['kind_choices'] = Kind.choices
+        context['category_choices'] = Categories.objects.order_by('name')
+
+        # Everything in the address except ?page=, so the page links keep the filters.
+        keep = params.copy()
+        keep.pop('page', None)
+        context['extra_query'] = keep.urlencode()
+        return context
 
 class CategoryDetailView(ListView):
     """One page per category: /category/<id>/ lists only that category's books."""

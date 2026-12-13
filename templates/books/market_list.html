@@ -1,0 +1,64 @@
+{% extends 'base.html' %}
+{% block title %}Marketplace | GrowthWisdomGuide{% endblock %}
+
+{% block content %}
+<header class="page-head">
+    <h1 class="page-title">Marketplace</h1>
+    <p class="page-lede">
+        {{ paginator.count }} book{{ paginator.count|pluralize }} for sale by other readers, newest first.
+    </p>
+</header>
+
+<form class="filter-bar" method="get" action="{% url 'my_books:market_list' %}">
+    <div class="field">
+        <label for="f-q">Search</label>
+        <input type="search" id="f-q" name="q" value="{{ search }}" placeholder="Title, author or topic">
+    </div>
+    <div class="field">
+        <label for="f-language">Language</label>
+        <select id="f-language" name="language">
+            <option value="">Any</option>
+            {% for code, name in language_choices %}
+                <option value="{{ code }}"{% if code == chosen_language %} selected{% endif %}>{{ name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="field">
+        <label for="f-kind">Kind</label>
+        <select id="f-kind" name="kind">
+            <option value="">Any</option>
+            {% for code, name in kind_choices %}
+                <option value="{{ code }}"{% if code == chosen_kind %} selected{% endif %}>{{ name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="field">
+        <label for="f-category">Category</label>
+        <select id="f-category" name="category">
+            <option value="">Any</option>
+            {% for category in category_choices %}
+                <option value="{{ category.id }}"{% if category.id|stringformat:'s' == chosen_category %} selected{% endif %}>{{ category.name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="field">
+        <label for="f-price">Max price</label>
+        <input type="number" id="f-price" name="max_price" min="0" step="0.01" value="{{ chosen_max_price }}" placeholder="Any">
+    </div>
+    <button type="submit" class="btn btn-primary">Filter</button>
+    {% if extra_query %}<a class="btn btn-ghost" href="{% url 'my_books:market_list' %}">Clear</a>{% endif %}
+</form>
+
+<div class="book-grid">
+    {% for book in books %}
+        {% include 'includes/market_card.html' %}
+    {% empty %}
+        <div class="empty empty--wide">
+            <h2>{% if extra_query %}Nothing matches these filters{% else %}Nothing is for sale yet{% endif %}</h2>
+            <p>{% if extra_query %}Try other filters, or clear them.{% else %}Books that readers put on sale will appear here.{% endif %}</p>
+        </div>
+    {% endfor %}
+</div>
+
+{% include 'includes/pager.html' %}
+{% endblock %}

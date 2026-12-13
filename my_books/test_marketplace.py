@@ -362,3 +362,69 @@ class ContactSellerServiceTests(MarketTestBase):
         Book.objects.create(title='Official X', author='A')
         self.add_mine(title='Private Y')
         self.assertEqual([b.title for b in books_for_sale()], ['Service Book'])
+
+class MarketPageTests(MarketTestBase):
+    """Phase 2b: the public /market/ web page."""
+
+    def setUp(self):
+        super().setUp()
+        self.url = reverse('my_books:market_list')
+        self.add_mine(title='Alice Habits', for_sale=True, price='7.50')
+        self.add_mine(title='Alice Private Notes')                          # not for sale
+        self.add_mine(client=self.client_b, title='Bob Uzbek Novel',
+                      language='uz', kind='novel', for_sale=True, price='3')
+        sold = self.add_mine(title='Alice Sold Book', for_sale=True, price='4').json()['slug']
+        self.client_a.patch(reverse('api:mybook-detail', kwargs={'slug': sold}),
+                            {'is_sold': True}, format='json')
+        Book.objects.create(title='Official Shelf Book', author='X')
+
+    def test_page_is_public_and_lists_only_books_for_sale(self):
+        r = self.client.get(self.url)
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'Alice Habits')
+        self.assertContains(r, 'Bob Uzbek Novel')
+        for hidden in ('Alice Private Notes', 'Alice Sold Book', 'Official Shelf Book'):
+            self.assertNotContains(r, hidden)
+
+    def test_page_shows_price_and_seller_but_never_an_email(self):
+        r = self.client.get(self.url)
+        self.assertContains(r, '7.50')
+        self.assertContains(r, 'alice')
+        self.assertNotContains(r, 'alice@example.com')
+        self.assertNotContains(r, 'bob@example.com')
+
+    def test_filters(self):
+        def titles(**params):
+            r = self.client.get(self.url, params)
+            return sorted(b.title for b in r.context['books'])
+
+        self.assertEqual(titles(language='uz'), ['Bob Uzbek Novel'])
+        self.assertEqual(titles(kind='novel'), ['Bob Uzbek Novel'])
+        self.assertEqual(titles(q='habits'), ['Alice Habits'])
+        self.assertEqual(titles(max_price='5'), ['Bob Uzbek Novel'])
+        self.assertEqual(len(titles(max_price='100')), 2)
+
+    def test_wrong_filter_values_do_not_crash(self):
+        for params in ({'max_price': 'abc'}, {'max_price': 'nan'}, {'max_price': 'inf'},
+                       {'language': 'zz'}, {'kind': 'zz'}, {'category': 'x'}, {'page': '999'}):
+            r = self.client.get(self.url, params)
+            self.assertIn(r.status_code, (200, 404), params)
+
+    def test_empty_result_says_so(self):
+        r = self.client.get(self.url, {'q': 'no-such-book'})
+        self.assertContains(r, 'Nothing matches these filters')
+
+    def test_page_links_keep_the_filters(self):
+        for i in range(10):
+            self.add_mine(title=f'Uzbek Book {i}', language='uz', for_sale=True, price='1')
+        r = self.client.get(self.url, {'language': 'uz'})
+        self.assertContains(r, '?page=2&language=uz')
+        r2 = self.client.get(self.url, {'language': 'uz', 'page': 2})
+        self.assertEqual(r2.status_code, 200)
+
+    def test_no_template_comment_leaks_into_the_page(self):
+        # A {# comment #} must stay on ONE line, otherwise Django prints it.
+        for url in (self.url, reverse('my_books:book_list')):
+            r = self.client.get(url)
+            self.assertNotContains(r, '{#')
+            self.assertNotContains(r, '#}')

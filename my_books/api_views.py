@@ -26,7 +26,9 @@ from .models import Book, Categories, Kind, Language, Library
 
 from .permissions import IsOwnerOrStaffOrReadOnly, IsStaffOrReadOnly
 
-from .services import OwnBookError, SellerHasNoEmail, books_for_sale, contact_seller
+from .services import (
+    OwnBookError, SellerHasNoEmail, books_for_sale, contact_seller, filter_market,
+)
 
 from .serializers import (
     BookSerializer, CategorySerializer, ContactSellerSerializer,
@@ -232,26 +234,14 @@ def market_books():
         ],
     ),
 )
+
 class MarketList(generics.ListAPIView):
     serializer_class = MarketBookSerializer
     permission_classes = [IsAuthenticatedOrReadOnly]
 
     def get_queryset(self):
         books = market_books().order_by('-created')
-        params = self.request.query_params
-        query = params.get('q', '').strip()
-        if query:
-            books = books.filter(
-                Q(title__icontains=query) | Q(author__icontains=query)
-                | Q(description__icontains=query))
-        category = params.get('category', '')
-        if category.isdigit():
-            books = books.filter(categories__id=int(category))
-        try:
-            books = books.filter(price__lte=Decimal(params['max_price']))
-        except (KeyError, InvalidOperation):
-            pass
-        return filter_language_kind(books, params)
+        return filter_market(books, self.request.query_params)
 
 
 @extend_schema_view(get=extend_schema(summary='One book for sale', tags=['Marketplace']))
