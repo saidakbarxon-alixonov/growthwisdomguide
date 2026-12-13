@@ -9,11 +9,6 @@
 #   PATCH   change a bit  200 OK
 #   DELETE  remove        204 No Content
 
-from decimal import Decimal, InvalidOperation
-
-from django.conf import settings
-from django.core.mail import EmailMessage
-from django.db.models import Q
 from rest_framework import generics, status
 from rest_framework.decorators import api_view
 from rest_framework.generics import get_object_or_404
@@ -23,8 +18,16 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.reverse import reverse
 
+from django.db.models import Q
+
+from decimal import Decimal, InvalidOperation
+
 from .models import Book, Categories, Kind, Language, Library
+
 from .permissions import IsOwnerOrStaffOrReadOnly, IsStaffOrReadOnly
+
+from .services import OwnBookError, SellerHasNoEmail, books_for_sale, contact_seller
+
 from .serializers import (
     BookSerializer, CategorySerializer, ContactSellerSerializer,
     MarketBookSerializer, PersonalBookSerializer,
@@ -214,12 +217,7 @@ class MyBookDetail(generics.RetrieveUpdateDestroyAPIView):
 # --- 4. Marketplace: personal books that their owners put on sale --------
 
 def market_books():
-    return with_categories(
-        Book.objects.filter(
-            library=Library.PERSONAL, for_sale=True, is_sold=False,
-            status='published',
-        ).select_related('added_by')
-    )
+    return with_categories(books_for_sale())
 
 
 @extend_schema_view(
@@ -281,28 +279,18 @@ class ContactThrottle(UserRateThrottle):
     responses={200: OpenApiTypes.OBJECT},
 )
 class ContactSeller(APIView):
+
     permission_classes = [IsAuthenticated]
     throttle_classes = [ContactThrottle]
 
     def post(self, request, slug):
         book = get_object_or_404(market_books(), slug=slug)
-        if book.added_by_id == request.user.id:
-            return Response({'detail': 'This is your own book.'},
-                            status=status.HTTP_400_BAD_REQUEST)
         serializer = ContactSellerSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-
-        seller = book.added_by
-        if seller is None or not seller.email:
-            return Response({'detail': 'The seller has no email address.'},
-                            status=status.HTTP_409_CONFLICT)
-
-        EmailMessage(
-            subject=f'Someone is interested in "{book.title}"',
-            body=(f'{request.user.username} wrote about your book "{book.title}" '
-                  f'({book.price}):\n\n{serializer.validated_data["message"]}'),
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            to=[seller.email],
-            reply_to=[request.user.email] if request.user.email else None,
-        ).send(fail_silently=False)
+        try:
+            contact_seller(book, request.user, serializer.validated_data['message'])
+        except OwnBookError as error:
+            return Response({'detail': error.detail}, status=status.HTTP_400_BAD_REQUEST)
+        except SellerHasNoEmail as error:
+            return Response({'detail': error.detail}, status=status.HTTP_409_CONFLICT)
         return Response({'detail': 'Message sent to the seller.'})

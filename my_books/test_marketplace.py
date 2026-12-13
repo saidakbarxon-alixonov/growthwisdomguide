@@ -327,3 +327,38 @@ class LanguageKindTests(MarketTestBase):
         self.assertEqual(self.anon.get(reverse('api:market-list'), {'language': 'en'}).json()['results'], [])
         mine = self.client_a.get(reverse('api:mybook-list'), {'kind': 'novel'}).json()['results']
         self.assertEqual(len(mine), 1)
+
+class ContactSellerServiceTests(MarketTestBase):
+    """Phase 2a: the shared 'email the seller' function used by API and web pages."""
+
+    def setUp(self):
+        super().setUp()
+        self.slug = self.add_mine(title='Service Book', for_sale=True, price='9').json()['slug']
+        self.book = Book.objects.get(slug=self.slug)
+
+    def test_sends_email_with_reply_to(self):
+        from .services import contact_seller
+        contact_seller(self.book, self.bob, 'Is it available?')
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ['alice@example.com'])
+        self.assertEqual(mail.outbox[0].reply_to, ['bob@example.com'])
+
+    def test_refuses_own_book(self):
+        from .services import OwnBookError, contact_seller
+        with self.assertRaises(OwnBookError):
+            contact_seller(self.book, self.alice, 'hi')
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_refuses_when_seller_has_no_email(self):
+        from .services import SellerHasNoEmail, contact_seller
+        self.alice.email = ''
+        self.alice.save()
+        self.book.refresh_from_db()
+        with self.assertRaises(SellerHasNoEmail):
+            contact_seller(self.book, self.bob, 'hi')
+
+    def test_books_for_sale_only_lists_unsold_personal_books(self):
+        from .services import books_for_sale
+        Book.objects.create(title='Official X', author='A')
+        self.add_mine(title='Private Y')
+        self.assertEqual([b.title for b in books_for_sale()], ['Service Book'])
