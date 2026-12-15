@@ -36,6 +36,11 @@
                 All books
             </a>
 
+                        <a class="nav-link{% if current == 'market_list' or current == 'market_detail' %} is-active{% endif %}" href="{% url 'my_books:market_list' %}">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16l-1.500 11H5.500Z M8.500 8V6.500a3.500 3.500 0 0 1 7 0V8"/></svg>
+                Marketplace
+            </a>
+
             <p class="nav-heading">Categories</p>
 
             {% for category in categories %}
