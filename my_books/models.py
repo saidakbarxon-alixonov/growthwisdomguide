@@ -161,6 +161,10 @@ class Book(models.Model):
     def get_absolute_url(self):
         return reverse("my_books:book_detail", kwargs={"slug": self.slug})
 
+    def get_market_url(self):
+        # The marketplace page of a book that is on sale.
+        return reverse("my_books:market_detail", kwargs={"slug": self.slug})
+
     @property
     def primary_category(self):
         """The first category of the book (or None). Used to pick the card colour.

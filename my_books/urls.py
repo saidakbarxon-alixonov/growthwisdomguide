@@ -26,5 +26,6 @@ urlpatterns = [
     path('category/<int:pk>/', views.CategoryDetailView.as_view(), name='category_detail'),
     # Marketplace
     path('market/', views.MarketListView.as_view(), name='market_list'),
+    path('market/<slug:slug>/', views.market_detail_view, name='market_detail'),
 ]
 

@@ -428,3 +428,77 @@ class MarketPageTests(MarketTestBase):
             r = self.client.get(url)
             self.assertNotContains(r, '{#')
             self.assertNotContains(r, '#}')
+
+class MarketDetailTests(MarketTestBase):
+    """Phase 2c: /market/<slug>/ and the "message the seller" form."""
+
+    def setUp(self):
+        super().setUp()
+        self.slug = self.add_mine(title='Alice Habits', description='Great book.',
+                                  for_sale=True, price='7.50').json()['slug']
+        self.url = reverse('my_books:market_detail', kwargs={'slug': self.slug})
+
+    def test_page_is_public_and_shows_price_and_seller_but_no_email(self):
+        r = self.client.get(self.url)
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'Alice Habits')
+        self.assertContains(r, '7.50')
+        self.assertContains(r, 'Sold by alice')
+        self.assertNotContains(r, 'alice@example.com')
+
+    def test_visitor_is_asked_to_log_in_instead_of_seeing_the_form(self):
+        r = self.client.get(self.url)
+        self.assertContains(r, 'Only registered readers can write to sellers')
+        self.assertNotContains(r, 'name="message"')
+
+    def test_market_card_links_to_this_page(self):
+        r = self.client.get(reverse('my_books:market_list'))
+        self.assertContains(r, f'href="{self.url}"')
+
+    def test_not_for_sale_sold_and_official_books_are_404(self):
+        private = self.add_mine(title='Private').json()['slug']
+        sold = self.add_mine(title='Sold', for_sale=True, price='2').json()['slug']
+        self.client_a.patch(reverse('api:mybook-detail', kwargs={'slug': sold}),
+                            {'is_sold': True}, format='json')
+        official = Book.objects.create(title='Official', author='X')
+        for slug in (private, sold, official.slug, 'no-such-book'):
+            r = self.client.get(reverse('my_books:market_detail', kwargs={'slug': slug}))
+            self.assertEqual(r.status_code, 404, slug)
+
+    def test_posting_without_login_redirects_to_login_and_sends_nothing(self):
+        r = self.client.post(self.url, {'message': 'Hello'})
+        self.assertEqual(r.status_code, 302)
+        self.assertIn(reverse('my_books:login'), r['Location'])
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_logged_in_buyer_sends_a_message(self):
+        self.client.force_login(self.bob)
+        r = self.client.post(self.url, {'message': 'Is it still available?'}, follow=True)
+        self.assertContains(r, 'Your message was sent to the seller')
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ['alice@example.com'])
+        self.assertEqual(mail.outbox[0].reply_to, ['bob@example.com'])
+        self.assertIn('Is it still available?', mail.outbox[0].body)
+
+    def test_seller_sees_no_form_and_cannot_message_themselves(self):
+        self.client.force_login(self.alice)
+        self.assertNotContains(self.client.get(self.url), 'name="message"')
+        r = self.client.post(self.url, {'message': 'Hi me'}, follow=True)
+        self.assertContains(r, 'This is your own book')
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_empty_and_too_long_messages_are_rejected(self):
+        self.client.force_login(self.bob)
+        for text in ('', '   ', 'x' * 1001):
+            r = self.client.post(self.url, {'message': text})
+            self.assertEqual(r.status_code, 200)
+            self.assertContains(r, 'field-error')
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_buyer_may_send_only_ten_messages_per_hour(self):
+        self.client.force_login(self.bob)
+        for _ in range(10):
+            self.client.post(self.url, {'message': 'Hello'})
+        r = self.client.post(self.url, {'message': 'Hello again'})
+        self.assertContains(r, 'a lot of sellers')
+        self.assertEqual(len(mail.outbox), 10)

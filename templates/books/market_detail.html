@@ -1,0 +1,71 @@
+{% extends 'base.html' %}
+{% load book_extras %}
+{% block title %}{{ book.title }} | Marketplace | GrowthWisdomGuide{% endblock %}
+
+{% block content %}
+<a class="back-link" href="{% url 'my_books:market_list' %}">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m5-5.500L4.500 12 10 17.500"/></svg>
+    Marketplace
+</a>
+
+<article class="book-hero hue-{{ book.primary_category.id|hue }}">
+    <div class="cover" aria-hidden="true">
+        <span class="cover__title">{{ book.title }}</span>
+        <span class="cover__author">{{ book.author }}</span>
+    </div>
+
+    <div class="book-hero__info">
+        <div class="chips">
+            <span class="chip">{{ book.get_language_display }}</span>
+            <span class="chip">{{ book.get_kind_display }}</span>
+            {% for category in book.categories.all %}<span class="chip">{{ category.name }}</span>{% endfor %}
+        </div>
+
+        <h1 class="detail-title">{{ book.title }}</h1>
+        <p class="detail-author"><i>by</i> {{ book.author }}</p>
+
+        <p class="book-card__meta">
+            <span class="price-badge">{{ book.price }}</span>
+            <span>Sold by {{ book.added_by.username }}</span>
+        </p>
+
+        <div class="detail-description">
+            {% if book.description %}
+                {{ book.description|linebreaks }}
+            {% else %}
+                <p class="muted">The seller has not added a description.</p>
+            {% endif %}
+        </div>
+    </div>
+</article>
+
+<section class="comments" aria-label="Contact the seller">
+    <h2 class="page-title">Contact the seller</h2>
+
+    {% if is_seller %}
+        <p class="muted">This is your book. Readers who are interested will write to your email address.</p>
+    {% elif not user.is_authenticated %}
+        <p class="muted">
+            Only registered readers can write to sellers.
+            <a href="{% url 'my_books:login' %}?next={{ request.path|urlencode }}">Log in</a>
+            or <a href="{% url 'my_books:register' %}">create an account</a>.
+        </p>
+    {% else %}
+        <form method="post" class="panel stack" novalidate>
+            {% csrf_token %}
+            {% if form.non_field_errors %}
+                <div class="auth-alert">{% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}</div>
+            {% endif %}
+            <div class="field">
+                <label for="{{ form.message.id_for_label }}">{{ form.message.label }}</label>
+                {{ form.message }}
+                {% for error in form.message.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+                <span class="field-help">The seller gets your message by email and can reply to your address. Their email is not shown to you.</span>
+            </div>
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Send message</button>
+            </div>
+        </form>
+    {% endif %}
+</section>
+{% endblock %}

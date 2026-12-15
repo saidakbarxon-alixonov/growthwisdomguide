@@ -1,6 +1,6 @@
 {% load book_extras %}
-{# A book that another reader has put on sale. (It becomes a link in the next step.) #}
-<article class="book-card hue-{{ book.primary_category_id|hue }}" data-initial="{{ book.title|slice:':1' }}">
+{# A book that another reader has put on sale. The whole card opens its marketplace page. #}
+<a class="book-card hue-{{ book.primary_category_id|hue }}" href="{{ book.get_market_url }}" data-initial="{{ book.title|slice:':1' }}">
     <div class="book-card__body">
         <div class="chips">
             <span class="chip">{{ book.get_language_display }}</span>
@@ -14,4 +14,4 @@
             <span>Sold by {{ book.added_by.username }}</span>
         </div>
     </div>
-</article>
+</a>
