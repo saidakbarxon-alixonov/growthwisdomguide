@@ -9,23 +9,27 @@
 #   PATCH   change a bit  200 OK
 #   DELETE  remove        204 No Content
 
-from decimal import Decimal, InvalidOperation
-
-from django.conf import settings
-from django.core.mail import EmailMessage
-from django.db.models import Q
 from rest_framework import generics, status
 from rest_framework.decorators import api_view
 from rest_framework.generics import get_object_or_404
 from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
-from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.reverse import reverse
 
-from .models import Book, Categories, Library
+from django.db.models import Q
+
+from decimal import Decimal, InvalidOperation
+
+from .models import Book, Categories, Kind, Language, Library
+
 from .permissions import IsOwnerOrStaffOrReadOnly, IsStaffOrReadOnly
+
+from .services import (
+    OwnBookError, SellerHasNoEmail, books_for_sale, contact_seller, filter_market,
+)
+
 from .serializers import (
     BookSerializer, CategorySerializer, ContactSellerSerializer,
     MarketBookSerializer, PersonalBookSerializer,
@@ -35,6 +39,13 @@ from .views import with_categories   # reuse the helper from your website views
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 
+def filter_language_kind(books, params):
+    """?language=uz and ?kind=novel (ignored when the value is not valid)."""
+    if params.get('language') in Language.values:
+        books = books.filter(language=params['language'])
+    if params.get('kind') in Kind.values:
+        books = books.filter(kind=params['kind'])
+    return books
 
 # --- 1. A function-based API view (DRF tutorial, part 2) -----------------
 
@@ -60,6 +71,8 @@ def api_root(request, format=None):
         parameters=[
             OpenApiParameter('q', str, description='Search in title, author and description'),
             OpenApiParameter('category', int, description='Only books in this category id'),
+            OpenApiParameter('language', str, enum=['uz', 'en'], description='Only books in this language'),
+            OpenApiParameter('kind', str, enum=['self_growth', 'novel'], description='Only this kind of book'),
         ],
     ),
     post=extend_schema(
@@ -93,7 +106,7 @@ class BookListCreate(generics.ListCreateAPIView):
         category = self.request.query_params.get('category', '')
         if category.isdigit():
             books = books.filter(categories__id=int(category))
-        return books
+        return filter_language_kind(books, self.request.query_params)
 
     def perform_create(self, serializer):
         # The client never sends "added_by", the server knows who is logged in.
@@ -145,6 +158,8 @@ def personal_books(user):
             OpenApiParameter('q', str, description='Search in title, author and description'),
             OpenApiParameter('for_sale', bool, description='Only books you put on sale'),
             OpenApiParameter('is_sold', bool, description='Only books you marked as sold'),
+            OpenApiParameter('language', str, enum=['uz', 'en'], description='Only books in this language'),
+            OpenApiParameter('kind', str, enum=['self_growth', 'novel'], description='Only this kind of book'),
         ],
     ),
     post=extend_schema(
@@ -173,7 +188,7 @@ class MyBookListCreate(generics.ListCreateAPIView):
                 books = books.filter(**{flag: True})
             elif value in ('false', '0'):
                 books = books.filter(**{flag: False})
-        return books
+        return filter_language_kind(books, params)
 
     def perform_create(self, serializer):
         serializer.save(added_by=self.request.user, library=Library.PERSONAL,
@@ -204,12 +219,7 @@ class MyBookDetail(generics.RetrieveUpdateDestroyAPIView):
 # --- 4. Marketplace: personal books that their owners put on sale --------
 
 def market_books():
-    return with_categories(
-        Book.objects.filter(
-            library=Library.PERSONAL, for_sale=True, is_sold=False,
-            status='published',
-        ).select_related('added_by')
-    )
+    return with_categories(books_for_sale())
 
 
 @extend_schema_view(
@@ -224,26 +234,14 @@ def market_books():
         ],
     ),
 )
+
 class MarketList(generics.ListAPIView):
     serializer_class = MarketBookSerializer
     permission_classes = [IsAuthenticatedOrReadOnly]
 
     def get_queryset(self):
         books = market_books().order_by('-created')
-        params = self.request.query_params
-        query = params.get('q', '').strip()
-        if query:
-            books = books.filter(
-                Q(title__icontains=query) | Q(author__icontains=query)
-                | Q(description__icontains=query))
-        category = params.get('category', '')
-        if category.isdigit():
-            books = books.filter(categories__id=int(category))
-        try:
-            books = books.filter(price__lte=Decimal(params['max_price']))
-        except (KeyError, InvalidOperation):
-            pass
-        return books
+        return filter_market(books, self.request.query_params)
 
 
 @extend_schema_view(get=extend_schema(summary='One book for sale', tags=['Marketplace']))
@@ -271,28 +269,18 @@ class ContactThrottle(UserRateThrottle):
     responses={200: OpenApiTypes.OBJECT},
 )
 class ContactSeller(APIView):
+
     permission_classes = [IsAuthenticated]
     throttle_classes = [ContactThrottle]
 
     def post(self, request, slug):
         book = get_object_or_404(market_books(), slug=slug)
-        if book.added_by_id == request.user.id:
-            return Response({'detail': 'This is your own book.'},
-                            status=status.HTTP_400_BAD_REQUEST)
         serializer = ContactSellerSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-
-        seller = book.added_by
-        if seller is None or not seller.email:
-            return Response({'detail': 'The seller has no email address.'},
-                            status=status.HTTP_409_CONFLICT)
-
-        EmailMessage(
-            subject=f'Someone is interested in "{book.title}"',
-            body=(f'{request.user.username} wrote about your book "{book.title}" '
-                  f'({book.price}):\n\n{serializer.validated_data["message"]}'),
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            to=[seller.email],
-            reply_to=[request.user.email] if request.user.email else None,
-        ).send(fail_silently=False)
+        try:
+            contact_seller(book, request.user, serializer.validated_data['message'])
+        except OwnBookError as error:
+            return Response({'detail': error.detail}, status=status.HTTP_400_BAD_REQUEST)
+        except SellerHasNoEmail as error:
+            return Response({'detail': error.detail}, status=status.HTTP_409_CONFLICT)
         return Response({'detail': 'Message sent to the seller.'})

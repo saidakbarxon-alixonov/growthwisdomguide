@@ -132,3 +132,15 @@ class EmailPostForm(forms.Form):
     def clean_name(self):
         # One line only: the name ends up in the email subject.
         return ' '.join(self.cleaned_data['name'].split())
+
+class ContactSellerForm(forms.Form):
+    """The "message the seller" form on a marketplace book."""
+
+    message = forms.CharField(
+        max_length=1000,
+        label="Your message",
+        widget=forms.Textarea(attrs={
+            'rows': 5,
+            'placeholder': 'Hello! Is this book still available?',
+        }),
+    )

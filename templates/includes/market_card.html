@@ -1,0 +1,17 @@
+{% load book_extras %}
+{# A book that another reader has put on sale. The whole card opens its marketplace page. #}
+<a class="book-card hue-{{ book.primary_category_id|hue }}" href="{{ book.get_market_url }}" data-initial="{{ book.title|slice:':1' }}">
+    <div class="book-card__body">
+        <div class="chips">
+            <span class="chip">{{ book.get_language_display }}</span>
+            <span class="chip">{{ book.get_kind_display }}</span>
+        </div>
+        <h3 class="book-card__title">{{ book.title }}</h3>
+        <p class="book-card__author"><i>by</i> {{ book.author }}</p>
+        {% if book.description %}<p class="book-card__blurb">{{ book.description|truncatewords:22 }}</p>{% endif %}
+        <div class="book-card__meta">
+            <span class="price-badge">{{ book.price }}</span>
+            <span>Sold by {{ book.added_by.username }}</span>
+        </div>
+    </div>
+</a>

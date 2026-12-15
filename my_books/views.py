@@ -4,7 +4,7 @@ import smtplib
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
-from django.contrib.auth.views import LoginView
+from django.contrib.auth.views import LoginView, redirect_to_login
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.core.mail import EmailMessage
@@ -12,16 +12,22 @@ from django.db.models import Count, Prefetch, Q
 from django.shortcuts import render, redirect, get_object_or_404
 from django.views.generic import ListView
 
-from my_books.models import Book, Categories
-from .forms import (
-    BookForm, CommentForm, CustomLoginForm, CustomRegistrationForm, EmailPostForm,
+from .services import (
+    OwnBookError, SellerHasNoEmail, books_for_sale, contact_seller, filter_market,
 )
+from .forms import (
+    BookForm, CommentForm, ContactSellerForm, CustomLoginForm, CustomRegistrationForm,
+    EmailPostForm,
+)
+
+from my_books.models import Book, Categories, Kind, Language
 
 BOOKS_PER_SHELF = 3        # books shown per category on the home page (one row)
 BOOKS_PER_PAGE = 9         # three rows of three
 SHARE_LIMIT = 5            # emails one user may send ...
 SHARE_WINDOW = 60 * 60     # ... per hour (protects the site from being used for spam)
-
+CONTACT_LIMIT = 10         # messages one user may send to sellers ...
+CONTACT_WINDOW = 60 * 60   # ... per hour (the API allows the same)
 
 def with_categories(books):
     """Load each book's categories together with the books (2 queries in total
@@ -54,6 +60,33 @@ class BookListView(ListView):
         context['q'] = self.request.GET.get('q', '').strip()
         return context
 
+class MarketListView(ListView):
+    """/market/ : books that other readers have put on sale (public page)."""
+    template_name = 'books/market_list.html'
+    context_object_name = 'books'
+    paginate_by = BOOKS_PER_PAGE
+
+    def get_queryset(self):
+        books = with_categories(books_for_sale()).order_by('-created')
+        return filter_market(books, self.request.GET)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        params = self.request.GET
+        context['search'] = params.get('q', '').strip()
+        context['chosen_language'] = params.get('language', '')
+        context['chosen_kind'] = params.get('kind', '')
+        context['chosen_category'] = params.get('category', '')
+        context['chosen_max_price'] = params.get('max_price', '')
+        context['language_choices'] = Language.choices
+        context['kind_choices'] = Kind.choices
+        context['category_choices'] = Categories.objects.order_by('name')
+
+        # Everything in the address except ?page=, so the page links keep the filters.
+        keep = params.copy()
+        keep.pop('page', None)
+        context['extra_query'] = keep.urlencode()
+        return context
 
 class CategoryDetailView(ListView):
     """One page per category: /category/<id>/ lists only that category's books."""
@@ -278,3 +311,43 @@ def register_view(request):
         form = CustomRegistrationForm()
 
     return render(request, 'registration/register.html', {'form': form})
+
+def market_detail_view(request, slug):
+    """One book on sale, with a form to message the seller."""
+    book = get_object_or_404(with_categories(books_for_sale()), slug=slug)
+    is_seller = request.user.is_authenticated and book.added_by_id == request.user.pk
+    form = ContactSellerForm()
+
+    if request.method == 'POST':
+        # Only registered people may write to sellers.
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
+        if is_seller:
+            messages.error(request, "This is your own book.")
+            return redirect(book.get_market_url())
+        form = ContactSellerForm(request.POST)
+        if form.is_valid():
+            throttle_key = f"contact-count-{request.user.pk}"
+            cache.add(throttle_key, 0, CONTACT_WINDOW)
+            if cache.get(throttle_key, 0) >= CONTACT_LIMIT:
+                form.add_error(None, "You have written to a lot of sellers in the last hour. "
+                                     "Please try again a little later.")
+            else:
+                try:
+                    contact_seller(book, request.user, form.cleaned_data['message'])
+                except OwnBookError:
+                    form.add_error(None, "This is your own book.")
+                except SellerHasNoEmail:
+                    form.add_error(None, "This seller cannot be reached by email right now.")
+                except (OSError, smtplib.SMTPException):
+                    form.add_error(None, "We could not send the message right now. "
+                                         "Please try again later.")
+                else:
+                    cache.incr(throttle_key)
+                    messages.success(request, "Your message was sent to the seller. "
+                                              "They will reply to your email address.")
+                    return redirect(book.get_market_url())
+
+    return render(request, 'books/market_detail.html', {
+        'book': book, 'form': form, 'is_seller': is_seller,
+    })

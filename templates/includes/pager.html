@@ -1,8 +1,8 @@
-{# Page controls shared by "All books" and the category pages. Keeps ?q=... when searching. #}
+{# Page controls shared by the book lists and the marketplace. Keeps ?q= and, when given, extra_query (the marketplace filters). #}
 {% if is_paginated %}
 <nav class="pager" aria-label="Pages">
     {% if page_obj.has_previous %}
-        <a class="btn btn-ghost" href="?page={{ page_obj.previous_page_number }}{% if q %}&q={{ q|urlencode }}{% endif %}">Previous</a>
+        <a class="btn btn-ghost" href="?page={{ page_obj.previous_page_number }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if extra_query %}&{{ extra_query }}{% endif %}">Previous</a>
     {% else %}
         <span class="btn btn-ghost is-disabled" aria-disabled="true">Previous</span>
     {% endif %}
@@ -12,13 +12,13 @@
             {% if n == page_obj.number %}
                 <span class="pager__num is-current" aria-current="page">{{ n }}</span>
             {% else %}
-                <a class="pager__num" href="?page={{ n }}{% if q %}&q={{ q|urlencode }}{% endif %}">{{ n }}</a>
+                <a class="pager__num" href="?page={{ n }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if extra_query %}&{{ extra_query }}{% endif %}">{{ n }}</a>
             {% endif %}
         {% endfor %}
     </span>
 
     {% if page_obj.has_next %}
-        <a class="btn btn-ghost" href="?page={{ page_obj.next_page_number }}{% if q %}&q={{ q|urlencode }}{% endif %}">Next</a>
+        <a class="btn btn-ghost" href="?page={{ page_obj.next_page_number }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if extra_query %}&{{ extra_query }}{% endif %}">Next</a>
     {% else %}
         <span class="btn btn-ghost is-disabled" aria-disabled="true">Next</span>
     {% endif %}

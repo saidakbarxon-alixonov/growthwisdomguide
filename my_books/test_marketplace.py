@@ -281,3 +281,224 @@ class ConstraintTests(TestCase):
 
     def test_sold_and_for_sale(self):
         self.bad(library=Library.PERSONAL, for_sale=True, is_sold=True, price=5)
+
+class LanguageKindTests(MarketTestBase):
+    """Phase 1: every book has a language and a kind (self-growth or novel)."""
+
+    def test_books_default_to_english_self_growth(self):
+        book = Book.objects.create(title='Old Book', author='X')
+        self.assertEqual(book.language, 'en')
+        self.assertEqual(book.kind, 'self_growth')
+
+    def test_staff_creates_uzbek_novel_in_official_library(self):
+        r = self.client_o.post(reverse('api:book-list'), {
+            'title': "O'tgan kunlar", 'author': 'Abdulla Qodiriy',
+            'language': 'uz', 'kind': 'novel'}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.json()['language'], 'uz')
+        self.assertEqual(r.json()['kind'], 'novel')
+
+    def test_invalid_language_is_rejected(self):
+        r = self.client_o.post(reverse('api:book-list'), {
+            'title': 'Some Book', 'author': 'X', 'language': 'fr'}, format='json')
+        self.assertEqual(r.status_code, 400)
+
+    def test_official_list_filters(self):
+        Book.objects.create(title='Uzbek Novel', author='A', language='uz', kind='novel')
+        Book.objects.create(title='English Novel', author='B', language='en', kind='novel')
+        Book.objects.create(title='Growth Book', author='C')
+        url = reverse('api:book-list')
+
+        def titles(**params):
+            return sorted(b['title'] for b in self.anon.get(url, params).json()['results'])
+
+        self.assertEqual(titles(language='uz'), ['Uzbek Novel'])
+        self.assertEqual(titles(kind='novel'), ['English Novel', 'Uzbek Novel'])
+        self.assertEqual(titles(language='en', kind='novel'), ['English Novel'])
+        self.assertEqual(len(titles(language='zz')), 3)   # a wrong value is ignored
+
+    def test_personal_book_can_have_language_and_kind(self):
+        r = self.add_mine(title='Mening romanim', language='uz', kind='novel',
+                          for_sale=True, price='5')
+        self.assertEqual(r.status_code, 201, r.content)
+        market = self.anon.get(reverse('api:market-list'), {'language': 'uz'}).json()['results']
+        self.assertEqual([b['title'] for b in market], ['Mening romanim'])
+        self.assertEqual(market[0]['kind'], 'novel')
+        self.assertEqual(self.anon.get(reverse('api:market-list'), {'language': 'en'}).json()['results'], [])
+        mine = self.client_a.get(reverse('api:mybook-list'), {'kind': 'novel'}).json()['results']
+        self.assertEqual(len(mine), 1)
+
+class ContactSellerServiceTests(MarketTestBase):
+    """Phase 2a: the shared 'email the seller' function used by API and web pages."""
+
+    def setUp(self):
+        super().setUp()
+        self.slug = self.add_mine(title='Service Book', for_sale=True, price='9').json()['slug']
+        self.book = Book.objects.get(slug=self.slug)
+
+    def test_sends_email_with_reply_to(self):
+        from .services import contact_seller
+        contact_seller(self.book, self.bob, 'Is it available?')
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ['alice@example.com'])
+        self.assertEqual(mail.outbox[0].reply_to, ['bob@example.com'])
+
+    def test_refuses_own_book(self):
+        from .services import OwnBookError, contact_seller
+        with self.assertRaises(OwnBookError):
+            contact_seller(self.book, self.alice, 'hi')
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_refuses_when_seller_has_no_email(self):
+        from .services import SellerHasNoEmail, contact_seller
+        self.alice.email = ''
+        self.alice.save()
+        self.book.refresh_from_db()
+        with self.assertRaises(SellerHasNoEmail):
+            contact_seller(self.book, self.bob, 'hi')
+
+    def test_books_for_sale_only_lists_unsold_personal_books(self):
+        from .services import books_for_sale
+        Book.objects.create(title='Official X', author='A')
+        self.add_mine(title='Private Y')
+        self.assertEqual([b.title for b in books_for_sale()], ['Service Book'])
+
+class MarketPageTests(MarketTestBase):
+    """Phase 2b: the public /market/ web page."""
+
+    def setUp(self):
+        super().setUp()
+        self.url = reverse('my_books:market_list')
+        self.add_mine(title='Alice Habits', for_sale=True, price='7.50')
+        self.add_mine(title='Alice Private Notes')                          # not for sale
+        self.add_mine(client=self.client_b, title='Bob Uzbek Novel',
+                      language='uz', kind='novel', for_sale=True, price='3')
+        sold = self.add_mine(title='Alice Sold Book', for_sale=True, price='4').json()['slug']
+        self.client_a.patch(reverse('api:mybook-detail', kwargs={'slug': sold}),
+                            {'is_sold': True}, format='json')
+        Book.objects.create(title='Official Shelf Book', author='X')
+
+    def test_page_is_public_and_lists_only_books_for_sale(self):
+        r = self.client.get(self.url)
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'Alice Habits')
+        self.assertContains(r, 'Bob Uzbek Novel')
+        for hidden in ('Alice Private Notes', 'Alice Sold Book', 'Official Shelf Book'):
+            self.assertNotContains(r, hidden)
+
+    def test_page_shows_price_and_seller_but_never_an_email(self):
+        r = self.client.get(self.url)
+        self.assertContains(r, '7.50')
+        self.assertContains(r, 'alice')
+        self.assertNotContains(r, 'alice@example.com')
+        self.assertNotContains(r, 'bob@example.com')
+
+    def test_filters(self):
+        def titles(**params):
+            r = self.client.get(self.url, params)
+            return sorted(b.title for b in r.context['books'])
+
+        self.assertEqual(titles(language='uz'), ['Bob Uzbek Novel'])
+        self.assertEqual(titles(kind='novel'), ['Bob Uzbek Novel'])
+        self.assertEqual(titles(q='habits'), ['Alice Habits'])
+        self.assertEqual(titles(max_price='5'), ['Bob Uzbek Novel'])
+        self.assertEqual(len(titles(max_price='100')), 2)
+
+    def test_wrong_filter_values_do_not_crash(self):
+        for params in ({'max_price': 'abc'}, {'max_price': 'nan'}, {'max_price': 'inf'},
+                       {'language': 'zz'}, {'kind': 'zz'}, {'category': 'x'}, {'page': '999'}):
+            r = self.client.get(self.url, params)
+            self.assertIn(r.status_code, (200, 404), params)
+
+    def test_empty_result_says_so(self):
+        r = self.client.get(self.url, {'q': 'no-such-book'})
+        self.assertContains(r, 'Nothing matches these filters')
+
+    def test_page_links_keep_the_filters(self):
+        for i in range(10):
+            self.add_mine(title=f'Uzbek Book {i}', language='uz', for_sale=True, price='1')
+        r = self.client.get(self.url, {'language': 'uz'})
+        self.assertContains(r, '?page=2&language=uz')
+        r2 = self.client.get(self.url, {'language': 'uz', 'page': 2})
+        self.assertEqual(r2.status_code, 200)
+
+    def test_no_template_comment_leaks_into_the_page(self):
+        # A {# comment #} must stay on ONE line, otherwise Django prints it.
+        for url in (self.url, reverse('my_books:book_list')):
+            r = self.client.get(url)
+            self.assertNotContains(r, '{#')
+            self.assertNotContains(r, '#}')
+
+class MarketDetailTests(MarketTestBase):
+    """Phase 2c: /market/<slug>/ and the "message the seller" form."""
+
+    def setUp(self):
+        super().setUp()
+        self.slug = self.add_mine(title='Alice Habits', description='Great book.',
+                                  for_sale=True, price='7.50').json()['slug']
+        self.url = reverse('my_books:market_detail', kwargs={'slug': self.slug})
+
+    def test_page_is_public_and_shows_price_and_seller_but_no_email(self):
+        r = self.client.get(self.url)
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'Alice Habits')
+        self.assertContains(r, '7.50')
+        self.assertContains(r, 'Sold by alice')
+        self.assertNotContains(r, 'alice@example.com')
+
+    def test_visitor_is_asked_to_log_in_instead_of_seeing_the_form(self):
+        r = self.client.get(self.url)
+        self.assertContains(r, 'Only registered readers can write to sellers')
+        self.assertNotContains(r, 'name="message"')
+
+    def test_market_card_links_to_this_page(self):
+        r = self.client.get(reverse('my_books:market_list'))
+        self.assertContains(r, f'href="{self.url}"')
+
+    def test_not_for_sale_sold_and_official_books_are_404(self):
+        private = self.add_mine(title='Private').json()['slug']
+        sold = self.add_mine(title='Sold', for_sale=True, price='2').json()['slug']
+        self.client_a.patch(reverse('api:mybook-detail', kwargs={'slug': sold}),
+                            {'is_sold': True}, format='json')
+        official = Book.objects.create(title='Official', author='X')
+        for slug in (private, sold, official.slug, 'no-such-book'):
+            r = self.client.get(reverse('my_books:market_detail', kwargs={'slug': slug}))
+            self.assertEqual(r.status_code, 404, slug)
+
+    def test_posting_without_login_redirects_to_login_and_sends_nothing(self):
+        r = self.client.post(self.url, {'message': 'Hello'})
+        self.assertEqual(r.status_code, 302)
+        self.assertIn(reverse('my_books:login'), r['Location'])
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_logged_in_buyer_sends_a_message(self):
+        self.client.force_login(self.bob)
+        r = self.client.post(self.url, {'message': 'Is it still available?'}, follow=True)
+        self.assertContains(r, 'Your message was sent to the seller')
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ['alice@example.com'])
+        self.assertEqual(mail.outbox[0].reply_to, ['bob@example.com'])
+        self.assertIn('Is it still available?', mail.outbox[0].body)
+
+    def test_seller_sees_no_form_and_cannot_message_themselves(self):
+        self.client.force_login(self.alice)
+        self.assertNotContains(self.client.get(self.url), 'name="message"')
+        r = self.client.post(self.url, {'message': 'Hi me'}, follow=True)
+        self.assertContains(r, 'This is your own book')
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_empty_and_too_long_messages_are_rejected(self):
+        self.client.force_login(self.bob)
+        for text in ('', '   ', 'x' * 1001):
+            r = self.client.post(self.url, {'message': text})
+            self.assertEqual(r.status_code, 200)
+            self.assertContains(r, 'field-error')
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_buyer_may_send_only_ten_messages_per_hour(self):
+        self.client.force_login(self.bob)
+        for _ in range(10):
+            self.client.post(self.url, {'message': 'Hello'})
+        r = self.client.post(self.url, {'message': 'Hello again'})
+        self.assertContains(r, 'a lot of sellers')
+        self.assertEqual(len(mail.outbox), 10)
